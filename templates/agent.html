@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TrustBingo Agents</title>
+<style>body{font-family:system-ui;background:#04141c;color:#eee;max-width:700px;margin:auto;padding:12px}input,select,button{padding:8px;margin:3px;border-radius:6px;border:1px solid #155e75}button{background:#22d3ee;color:#000}.c{background:#0c2a38;border-radius:10px;padding:10px;margin:8px 0;overflow-wrap:anywhere;white-space:pre-wrap}.late{border:2px solid #f87171}</style>
+<h2>TrustBingo</h2><div id="login"><input id="n" placeholder="Name"><input id="k" type="password" placeholder="Password"><button onclick="load()">Log in</button></div><div id="out"></div>
+<div id="rep" class="c" hidden><b>Money report</b><br>From <input type="date" id="rf"> To <input type="date" id="rt"><button onclick="report()">Show</button><button onclick="csv()">Download CSV</button><div id="rv" style="overflow-x:auto;white-space:normal"></div></div>
+<script>
+const $=i=>document.getElementById(i);
+async function api(u,b){const r=await fetch(u,{method:b?'POST':'GET',headers:{'Content-Type':'application/json','X-Name':$('n').value,'X-Key':$('k').value},body:b&&JSON.stringify(b)});const j=await r.json();if(j.error)alert(j.error);else if(b&&j.message)alert(j.message);return j}
+function el(tag,text,parent){const e=document.createElement(tag);e.textContent=text;(parent||$('out')).appendChild(e);return e}
+function btn(p,text,fn){el('button',text,p).onclick=fn}
+async function act(a,b){await api('/agent/api/act/'+a,b);load()}
+async function manage(w,b){await api('/agent/api/manage/'+w,b);load()}
+async function load(){const d=await api('/agent/api/data');if(d.error)return;$('login').hidden=true;$('rep').hidden=false;report();$('out').textContent='';btn($('out'),'Refresh',load);
+for(const t of ['deposits','withdrawals','inquiries']){if(!d[t])continue;el('h3',t+' ('+d[t].length+')');for(const x of d[t]){
+const late=Date.now()/1000-x.created_at>1800;const c=el('div','#'+x.id+' '+(x.full_name||'')+' '+(x.phone||'')+(d.admin?' | agent: '+(x.agent||'admin'):'')+(late?' | OVER 30 MIN':'')+'\n'+(t=='deposits'?x.platform+' to '+(x.pay_number||'?')+' | ref '+x.tx_ref+' | claims '+(x.claimed_amount||x.amount||'?')+'\n'+(x.proof_text||''):t=='withdrawals'?x.amount+' ETB to '+x.platform+' '+x.account_no:x.subject+'\n'+x.message)+'\n');c.className='c'+(late?' late':'');
+if(t=='deposits'){btn(c,'Approve',()=>{const v=prompt('Amount you actually received (check your own phone):');if(v)act('approve_deposit',{deposit_id:x.id,confirmed_amount:v})});btn(c,'Reject',()=>confirm('Reject?')&&act('reject_deposit',{deposit_id:x.id}))}
+else if(t=='withdrawals'){btn(c,'Mark paid',()=>{const v=prompt('Send the money first, then enter the transaction reference:');if(v)act('pay_withdrawal',{withdrawal_id:x.id,payout_ref:v})});btn(c,'Reject and refund',()=>confirm('Only if you have NOT sent money. Reject?')&&act('reject_withdrawal',{withdrawal_id:x.id}))}
+else btn(c,'Reply',()=>{const v=prompt('Reply:');if(v)act('reply_inquiry',{inquiry_id:x.id,reply:v})});
+if(d.admin)btn(c,'Move',()=>{const v=prompt('Agent name (empty = admin):');if(v!==null)manage('move',{table:t,id:x.id,agent:v})})}}
+el('h3','Last 24 hours');for(const r of d.today)el('div',r.who+': '+r.action+' × '+r.n+' = '+r.total+' ETB');
+if(!d.admin)return;
+el('h3','Agents');for(const a of d.agents){const c=el('div',a.name+(a.active?'':' (off)')+' | deposit '+a.can_deposit+', withdraw '+a.can_withdraw+', inquiry '+a.can_inquire+', max '+a.max_wd+'\n');c.className='c';
+btn(c,'View operations',async()=>{const o=await api('/agent/api/manage/operations',{id:a.id,name:a.name});const v=c.querySelector('.ops')||el('div','',c);v.className='ops';v.textContent='Waiting: deposits '+o.deposits+', withdrawals '+o.withdrawals+', inquiries '+o.inquiries+'\n'+(o.log.map(r=>new Date(r.at*1000).toLocaleString()+' '+r.action+' #'+r.ref_id+' '+(r.amount||'')+' '+(r.note||'')).join('\n')||'No operations yet')});
+btn(c,'Edit',()=>{$('an').value=a.name;$('am').value=a.max_wd;$('ap').value='';$('ad').checked=a.can_deposit;$('aw').checked=a.can_withdraw;$('ai').checked=a.can_inquire;$('aa').checked=a.active;$('an').scrollIntoView()});
+btn(c,'Delete',()=>confirm('Delete agent '+a.name+'? Their numbers are removed and their requests return to you.')&&manage('delete_agent',{id:a.id}))}
+const f=el('div','');f.className='c';f.innerHTML='Add or update<br><input id="an" placeholder="Name"><input id="ap" placeholder="Password (blank = keep)"><input id="am" type="number" placeholder="Max withdrawal"><input id="as" placeholder="SMS secret (Termux only)"><br><label><input type="checkbox" id="ad" checked>Deposits</label><label><input type="checkbox" id="aw" checked>Withdrawals</label><label><input type="checkbox" id="ai" checked>Inquiries</label><label><input type="checkbox" id="aa" checked>Active</label>';
+btn(f,'Save agent',()=>manage('agent',{name:$('an').value,password:$('ap').value,max_wd:$('am').value,sms_secret:$('as').value,can_deposit:$('ad').checked,can_withdraw:$('aw').checked,can_inquire:$('ai').checked,active:$('aa').checked}));
+el('h3','Receiving numbers');for(const x of d.numbers){const a=d.agents.find(a=>a.id==x.agent_id);const c=el('div',x.platform+' '+x.number+' '+x.holder+' | '+(a?a.name:'admin')+(x.active?'':' (off)')+' ');c.className='c';btn(c,'On/Off',()=>manage('toggle_number',{id:x.id}))}
+const m=el('div','');m.className='c';m.innerHTML='<select id="np"><option>telebirr</option><option>mpesa</option></select><input id="nn" placeholder="Number"><input id="nh" placeholder="Holder name"><input id="na" placeholder="Agent name (blank = admin)">';
+btn(m,'Add number',()=>manage('number',{platform:$('np').value,number:$('nn').value,holder:$('nh').value,agent:$('na').value}));
+el('h3','Recent actions');for(const r of d.log)el('div',new Date(r.at*1000).toLocaleString()+' '+r.who+' '+r.action+' #'+r.ref_id+' '+(r.amount||'')+' '+(r.note||''))}
+let rows=[];const HEAD=['Name','Deposits','Received ETB','Withdrawals','Paid ETB','Net ETB','Replies'];
+const line=r=>[r.name,r.deposits,r.received,r.withdrawals,r.paid,r.received-r.paid,r.replies];
+async function report(){const d=await api('/agent/api/report',{from:$('rf').value,to:$('rt').value});if(!d.rows)return;rows=d.rows.map(line);
+if(rows.length>1)rows.push(['TOTAL',...[1,2,3,4,5,6].map(i=>rows.reduce((t,r)=>t+r[i],0))]);
+const t=document.createElement('table');t.style.width='100%';for(const r of [HEAD,...rows]){const tr=t.insertRow();for(const v of r){const td=tr.insertCell();td.textContent=v;td.style.padding='4px 6px'}}
+$('rv').replaceChildren(t)}
+function csv(){const text=[HEAD,...rows].map(r=>r.map(v=>'"'+String(v).replace(/^[=+@]/,"'$&").replace(/"/g,'""')+'"').join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.download='agent_report.csv';a.click()}
+const saved=sessionStorage.getItem('nef_admin_pwd');if(saved){$('n').value='admin';$('k').value=saved;load()}
+</script>
