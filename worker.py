@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from database import get_db, put_db, add_bot_to_game
 from game.bingo_logic import generate_card, draw_ball, check_bingo
 from config import GAME_START_DELAY_SECONDS, BALL_DRAW_INTERVAL_SECONDS
+from agents import distribute_game_commission
 
 # ---------- Helper functions ----------
 def get_setting_value(key, default=None):
@@ -129,7 +130,7 @@ def draw_ball_for_running_game(game_id, max_balls=75):
     conn = get_db()
     cur = conn.cursor(cursor_factory=RealDictCursor)
     try:
-        cur.execute("SELECT drawn_balls, prize_pool FROM games WHERE id = %s AND status = 'running'", (game_id,))
+        cur.execute("SELECT drawn_balls, prize_pool, stake FROM games WHERE id = %s AND status = 'running'", (game_id,))
         game = cur.fetchone()
         if not game:
             return
@@ -162,8 +163,9 @@ def draw_ball_for_running_game(game_id, max_balls=75):
             if check_bingo(card_data, drawn_set):
                 winners.append(card['card_number'])
         if winners:
-            owner_cut = int(get_setting_value('owner_cut_percent', '20'))
-            total_prize = game['prize_pool']
+            owner_cut = float(get_setting_value('owner_cut_percent', '20'))
+            total_prize = float(game['prize_pool'] or 0)
+            stake = float(game['stake'] or 0)
             winners_prize = total_prize * (100 - owner_cut) / 100
             prize_per_winner = winners_prize / len(winners)
             for card_num in winners:
@@ -187,7 +189,19 @@ def draw_ball_for_running_game(game_id, max_balls=75):
                                     (referrer_id, winner['user_id'], 'commission', commission, time.time())
                                 )
                                 print(f"Commission {commission} ETB awarded (bonus_balance) to referrer {referrer_id} for winner {winner['user_id']}")
-            participant_ids = list({c['user_id'] for c in cards if c['user_id'] and c['user_id'] > 0})
+
+            # Calculate real player bets and admin's actual house cut from real players
+            real_player_bets = {}
+            for c in cards:
+                uid = c['user_id']
+                if uid and uid > 0:
+                    real_player_bets[uid] = real_player_bets.get(uid, 0.0) + stake
+            real_pot = sum(real_player_bets.values())
+            admin_real_cut = real_pot * (owner_cut / 100.0)
+            if real_pot > 0 and admin_real_cut > 0:
+                distribute_game_commission(cur, game_id, list(real_player_bets.items()), real_pot, admin_real_cut)
+
+            participant_ids = list(real_player_bets.keys())
             cur.execute("UPDATE games SET status = 'finished', finished_at = %s, winner_card_numbers = %s WHERE id = %s",
                         (time.time(), json.dumps(winners), game_id))
             if participant_ids:
