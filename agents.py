@@ -89,6 +89,8 @@ def init_agents():
             active BOOLEAN DEFAULT TRUE)""")
         c.execute("""CREATE TABLE IF NOT EXISTS agent_log (id SERIAL PRIMARY KEY,
             agent_id INT, action TEXT, ref_id INT, amount DOUBLE PRECISION, created_at DOUBLE PRECISION)""")
+        for col in ("agent_id INT", "action TEXT", "ref_id INT", "amount DOUBLE PRECISION", "created_at DOUBLE PRECISION"):
+            c.execute(f"ALTER TABLE agent_log ADD COLUMN IF NOT EXISTS {col}")
         c.execute("CREATE TABLE IF NOT EXISTS agent_config (id INT PRIMARY KEY, minutes INT)")
         # Tables made by an earlier version keep their old shape, so add anything missing
         for col in ("username TEXT", "password_hash TEXT", "telebirr TEXT", "mpesa TEXT",
@@ -277,10 +279,15 @@ def agent_detail(a):
         c.execute(f"""SELECT coalesce(sum(abs(amount)),0) AS v FROM audit_logs l WHERE agent_id=%s
             AND action IN ('deposit_approved','withdrawal_paid') AND {today}""", (a,))
         volume = c.fetchone()['v']
-        c.execute("""SELECT avg(l.created_at - x.created_at) AS s FROM agent_log l JOIN
+        c.execute("""SELECT avg(l.created_at - CASE
+                WHEN pg_typeof(x.created_at) = 'double precision'::regtype THEN x.created_at::double precision
+                ELSE EXTRACT(EPOCH FROM x.created_at::timestamptz)
+            END) AS s
+            FROM agent_log l JOIN
             (SELECT 'approve deposit' AS action, id, created_at FROM deposits UNION ALL
              SELECT 'approve withdraw', id, created_at FROM withdrawals) x
-            ON x.action = l.action AND x.id = l.ref_id WHERE l.agent_id=%s""", (a,))
+            ON x.action = l.action AND x.id = l.ref_id
+            WHERE l.agent_id=%s AND l.created_at IS NOT NULL""", (a,))
         speed = c.fetchone()['s']
         return jsonify(ledger=ledger, volume=volume, due=commission_due(c, a), speed=float(speed) if speed else None)
 
@@ -303,7 +310,7 @@ def act():
             text = str(d.get('value') or '').strip()
             if not text:
                 return jsonify(error='Write a reply'), 400
-            r = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", timeout=5,
+            r = requests.post(f"https://telegram.org{BOT_TOKEN}/sendMessage", timeout=5,
                               json={'chat_id': row['user_id'], 'text': f"Reply from Trust Bingo support:\n\n{text}"})
             if not r.ok:
                 return jsonify(error='Telegram could not deliver the reply'), 400
