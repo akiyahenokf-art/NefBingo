@@ -136,8 +136,8 @@ def distribute_game_commission(c, game_id, player_bets, total_pot, admin_cut):
         c: Active database cursor (RealDictCursor or standard psycopg2 cursor).
         game_id: Unique integer ID of the finished game.
         player_bets: Iterable of (user_id, bet_amount) tuples for real players in the game.
-        total_pot: Total pot collected from all players in the game.
-        admin_cut: Actual house profit taken by admin from the game.
+        total_pot: Total pot collected from all real players in the game.
+        admin_cut: Actual house profit taken by admin from real players in the game.
     """
     if not player_bets or float(total_pot or 0) <= 0 or float(admin_cut or 0) <= 0:
         return
