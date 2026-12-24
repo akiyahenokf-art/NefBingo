@@ -279,11 +279,7 @@ def agent_detail(a):
         c.execute(f"""SELECT coalesce(sum(abs(amount)),0) AS v FROM audit_logs l WHERE agent_id=%s
             AND action IN ('deposit_approved','withdrawal_paid') AND {today}""", (a,))
         volume = c.fetchone()['v']
-        c.execute("""SELECT avg(l.created_at - CASE
-                WHEN pg_typeof(x.created_at) = 'double precision'::regtype THEN x.created_at::double precision
-                ELSE EXTRACT(EPOCH FROM x.created_at::timestamptz)
-            END) AS s
-            FROM agent_log l JOIN
+        c.execute("""SELECT avg(l.created_at - x.created_at) AS s FROM agent_log l JOIN
             (SELECT 'approve deposit' AS action, id, created_at FROM deposits UNION ALL
              SELECT 'approve withdraw', id, created_at FROM withdrawals) x
             ON x.action = l.action AND x.id = l.ref_id
