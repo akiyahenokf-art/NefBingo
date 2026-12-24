@@ -1,0 +1,46 @@
+/* Home */
+#pg-home,#pg-select{background:#0d1322;padding-bottom:0}
+#pg-home .hbar{background:none;border:0}
+#homeName::before{content:'👋 '}
+#pg-home .staff-btn{background:var(--gold);color:#1a1400;font-weight:800;padding:7px 14px}
+#pg-home .fit-content{overflow-y:auto}
+.wcard{display:flex;align-items:center;gap:10px;margin:4px 14px 0;padding:18px 14px;border:1px solid #1c6b55;border-radius:16px;background:#10302d}
+.wcard .hbal{flex:1;border:0;padding:0;font-size:24px;font-weight:800;color:#fff}
+.wcard .hbal span span{font-size:12px!important;font-weight:400;color:#6fd9b0!important;margin-top:6px}
+.wcard button{border:0;border-radius:10px;padding:10px 14px;background:#16b378;color:#fff;font-weight:800}
+#pg-home .hlive{border-color:#2c3a55}
+#pg-home .hrow{justify-content:center}
+#livePrev{display:none}
+#livePlayers{color:#9aa8c0;margin-top:6px}
+#pg-home .htile{text-align:left;padding:16px 14px}
+#pg-home .htile div{display:inline;font-size:18px;margin-right:6px}
+#pg-home .htile small{margin-top:6px}
+#pg-home .hfoot a{display:inline-block;margin-top:10px;font-size:14px}
+/* Card selection */
+#pg-select .pk-bal{background:#16a36a}
+#pg-select .pk-banner{text-align:left;border:1px solid #7a6330;background:#211f1c;box-shadow:none;padding:16px}
+#pg-select .pk-time{color:#fff}#pkClock{color:#ffd21f}
+.pk-tools{display:flex;justify-content:space-between;align-items:center;padding:8px 14px}
+.pk-auto{border:0;border-radius:10px;padding:11px 14px;background:#facc15;color:#2a2100;font-weight:800}
+#pg-select .pk-count{padding:8px 14px;border:1px solid #2c3a55;border-radius:999px;background:#161f33;font-size:14px;color:#fff}
+#pg-select .pk-count b{color:#fff}
+.pk-count::before{content:'● ';color:#16b378}
+#selGrid .cgrid-btn{aspect-ratio:1;font-size:20px}
+#selGrid .cgrid-btn.sel,#selGrid .cgrid-btn.mine{background:#facc15;border:2px solid #16b378;color:#1a1400;box-shadow:0 0 10px rgba(250,204,21,.4)}
+#selGrid .cgrid-btn.mine{background:#16b378;border-color:#facc15;color:#fff}
+#selGrid .cgrid-btn.sel::after,#selGrid .cgrid-btn.mine::after{content:'✓';position:absolute;top:-5px;right:-5px;width:18px;height:18px;line-height:18px;text-align:center;font-size:11px;border-radius:50%;background:#16b378;color:#fff}
+#selGrid .cgrid-btn.taken{background:#2a1a24;border-color:#4d2a35;color:#8d7b86}
+#selGrid .cgrid-btn.taken::after{content:'🔒';position:absolute;top:3px;right:4px;font-size:10px;opacity:.7}
+#pg-select .pk-confirm{background:#1fab68;border:0}
+#pg-select .pk-links{justify-content:space-around;text-align:center}
+#pg-select .pk-links span{display:flex;flex-direction:column;align-items:center;font-size:18px}
+#pg-select .pk-links span span{font-size:12px}
+/* Match the mockup details */
+.wcard{flex-wrap:nowrap}
+.wcard .hbal{display:flex;align-items:flex-start;gap:10px}
+.wcard .hbal svg{flex:none;margin-top:3px}
+#pg-home .hball{border:0;font-size:36px;color:#fff;text-shadow:0 1px 3px #8a5a00;background:radial-gradient(circle at 35% 28%,#fff6c8,#f4c236 45%,#a9741a);box-shadow:inset 0 0 0 9px rgba(255,255,255,.18),0 6px 14px rgba(0,0,0,.45)}
+#liveStatus{color:#fff}#liveStatus::first-letter{color:#ff5a5f}
+/* Refresh and language buttons the same size */
+.rf-btn,.rf-btn svg,.top-header .lang-btn{width:40px!important;height:40px!important}
+.top-header .lang-btn{padding:0!important;font-size:34px!important;line-height:40px;text-align:center}
