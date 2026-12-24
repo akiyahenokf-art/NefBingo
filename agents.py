@@ -49,7 +49,7 @@ END $$;
 
 -- Runs for EVERY approval: agent page, admin panel and SMS auto-approval
 CREATE OR REPLACE FUNCTION charge_float() RETURNS trigger LANGUAGE plpgsql AS
-$$ DECLARE amt NUMERIC; r TEXT; k TEXT; fee NUMERIC; BEGIN
+$$ DECLARE amt NUMERIC; r TEXT; k TEXT; BEGIN
   IF NEW.status IS DISTINCT FROM 'approved' OR NEW.agent_id IS NULL THEN RETURN NEW; END IF;
   k := TG_TABLE_NAME; amt := round(NEW.amount::numeric, 2);
   IF EXISTS (SELECT 1 FROM float_moves WHERE kind = k AND item_id = NEW.id) THEN RETURN NEW; END IF;
@@ -58,10 +58,9 @@ $$ DECLARE amt NUMERIC; r TEXT; k TEXT; fee NUMERIC; BEGIN
   INSERT INTO float_moves (kind,item_id,agent_id,ref) VALUES (k, NEW.id, NEW.agent_id, r);  -- duplicate ref fails here
   IF k = 'deposits' THEN
     PERFORM float_move(NEW.agent_id, -amt, 'deposit_approved', NEW.user_id, r);
+    UPDATE players SET agent_id = NEW.agent_id WHERE user_id = NEW.user_id;
   ELSE
     PERFORM float_move(NEW.agent_id, amt, 'withdrawal_paid', NEW.user_id, r);
-    SELECT round(amt * commission_rate / 100, 2) INTO fee FROM agents WHERE id = NEW.agent_id;
-    IF fee > 0 THEN PERFORM float_move(NEW.agent_id, fee, 'commission', NEW.user_id, r); END IF;
   END IF;
   RETURN NEW;
 END $$;
@@ -101,6 +100,7 @@ def init_agents():
         c.execute("INSERT INTO agent_config VALUES (1, 120) ON CONFLICT DO NOTHING")
         for t in TABLES.values():
             c.execute(f"ALTER TABLE {t} ADD COLUMN IF NOT EXISTS agent_id INT")
+        c.execute("ALTER TABLE players ADD COLUMN IF NOT EXISTS agent_id INT")
         c.execute("SELECT pg_advisory_xact_lock(771122)")
         if legacy:   # waiting requests pointed at old agent numbers, so unassign them
             for t, waiting in (('deposits', 'pending'), ('withdrawals', 'pending'), ('inquiries', 'open')):
@@ -117,12 +117,66 @@ def init_agents():
                 (SELECT id, nullif(upper(regexp_replace(coalesce(tx_ref,''), '[[:space:]]', '', 'g')), '') AS r
                  FROM deposits WHERE status='approved') x""")
             c.execute("INSERT INTO float_moves (kind,item_id) SELECT 'withdrawals', id FROM withdrawals WHERE status='approved'")
+        # Backfill players.agent_id from their latest approved deposit if not already set
+        c.execute("""UPDATE players p SET agent_id = d.agent_id
+            FROM (SELECT DISTINCT ON (user_id) user_id, agent_id FROM deposits
+                  WHERE status='approved' AND agent_id IS NOT NULL ORDER BY user_id, id DESC) d
+            WHERE p.user_id = d.user_id AND p.agent_id IS NULL""")
         for col in ("actor TEXT", "agent_id INT", "player_id BIGINT", "action TEXT", "amount NUMERIC(14,2)",
                     "old_balance NUMERIC(14,2)", "new_balance NUMERIC(14,2)", "ref TEXT",
                     "created_at TIMESTAMPTZ DEFAULT now()"):
             c.execute("CREATE TABLE IF NOT EXISTS audit_logs (id BIGSERIAL PRIMARY KEY)")
             c.execute(f"ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS {col}")
         c.execute(FLOAT_SQL)
+
+def distribute_game_commission(c, game_id, player_bets, total_pot, admin_cut):
+    """Credit proportional commission to all agents whose players contributed to a finished game.
+
+    Args:
+        c: Active database cursor (RealDictCursor or standard psycopg2 cursor).
+        game_id: Unique integer ID of the finished game.
+        player_bets: Iterable of (user_id, bet_amount) tuples for real players in the game.
+        total_pot: Total pot collected from all players in the game.
+        admin_cut: Actual house profit taken by admin from the game.
+    """
+    if not player_bets or float(total_pot or 0) <= 0 or float(admin_cut or 0) <= 0:
+        return
+
+    # Prevent duplicate payouts if called more than once for the same game
+    c.execute("SELECT 1 FROM float_moves WHERE kind = 'game_commission' AND item_id = %s", (int(game_id),))
+    if c.fetchone():
+        return
+    c.execute("INSERT INTO float_moves (kind, item_id) VALUES ('game_commission', %s)", (int(game_id),))
+
+    bets_by_user = {}
+    for uid, amt in player_bets:
+        if uid and float(amt or 0) > 0:
+            bets_by_user[int(uid)] = bets_by_user.get(int(uid), 0.0) + float(amt)
+    if not bets_by_user:
+        return
+
+    c.execute("""SELECT p.user_id, p.agent_id, a.commission_rate
+        FROM players p JOIN agents a ON a.id = p.agent_id
+        WHERE p.user_id = ANY(%s) AND p.agent_id IS NOT NULL AND a.commission_rate > 0""",
+              (list(bets_by_user.keys()),))
+    rows = c.fetchall()
+
+    agent_pot = {}
+    agent_rate = {}
+    for r in rows:
+        uid = r['user_id'] if isinstance(r, dict) else r[0]
+        aid = r['agent_id'] if isinstance(r, dict) else r[1]
+        rate = float(r['commission_rate'] if isinstance(r, dict) else r[2])
+        agent_pot[aid] = agent_pot.get(aid, 0.0) + bets_by_user.get(uid, 0.0)
+        agent_rate[aid] = rate
+
+    c.execute("SELECT set_config('app.actor', 'game_engine', true)")
+    for aid, pot_share in agent_pot.items():
+        house_share = float(admin_cut) * (pot_share / float(total_pot))
+        fee = round(house_share * (agent_rate[aid] / 100.0), 2)
+        if fee > 0:
+            c.execute("SELECT float_move(%s, %s::numeric, 'commission', NULL, %s)",
+                      (aid, fee, f"GAME-{game_id}"))
 
 def log(c, agent_id, action, ref=None, amount=None):
     c.execute("INSERT INTO agent_log (agent_id,action,ref_id,amount,created_at) VALUES (%s,%s,%s,%s,%s)",
@@ -365,8 +419,8 @@ def admin():
             c.execute("INSERT INTO audit_logs (actor,agent_id,action) VALUES ('admin',%s,%s)", (d['id'], state))
         elif d.get('op') == 'rate':
             rate = float(d.get('rate') or 0)
-            if not 0 <= rate <= 20:
-                return jsonify(error='Commission must be 0 to 20'), 400
+            if not 0 <= rate <= 100:
+                return jsonify(error='Commission must be 0 to 100'), 400
             c.execute("UPDATE agents SET commission_rate=%s WHERE id=%s", (rate, d['id']))
             c.execute("INSERT INTO audit_logs (actor,agent_id,action,ref) VALUES ('admin',%s,'commission_set',%s)", (d['id'], str(rate)))
         elif d.get('op') == 'float':
