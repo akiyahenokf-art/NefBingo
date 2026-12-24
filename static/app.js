@@ -471,7 +471,18 @@ async function refreshPage() {
 }
 
 // ---------- Navigation ----------
+const GAME_PAGES = ['pg-select', 'pg-game', 'pg-winner'];
+function onGameScreen() {
+  return GAME_PAGES.some(id => document.getElementById(id)?.classList.contains('active'));
+}
+function stopGameTimers() {
+  clearInterval(pollInterval); pollInterval = null;
+  clearInterval(countdownPollInterval); countdownPollInterval = null;
+  clearInterval(countdownLocalTickInterval); countdownLocalTickInterval = null;
+  clearInterval(window.winnerTimer); window.winnerTimer = null;
+}
 function goPage(pageId) {
+  if (!GAME_PAGES.includes(pageId)) stopGameTimers();
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   const target = document.getElementById(pageId);
   if (target) target.classList.add('active');
@@ -957,7 +968,7 @@ function startCountdownPolling() {
     countdownBusy = true;
     try {
       const gameState = await apiCall(`/api/game_state/${requestedGameId}?user_id=${state.user.user_id}`);
-      if (state.gameId !== requestedGameId) return; // game moved on while this was in flight — discard
+      if (state.gameId !== requestedGameId || !onGameScreen()) return; // game moved on while this was in flight — discard
       if (!gameState || gameState.error) {
         clearInterval(countdownPollInterval);
         countdownPollInterval = null;
@@ -1041,7 +1052,7 @@ function startGamePolling() {
     gameBusy = true;
     try {
       const res = await apiCall(`/api/game_state/${requestedGameId}?user_id=${state.user.user_id}`);
-      if (state.gameId !== requestedGameId) return; // game moved on while this was in flight — discard
+      if (state.gameId !== requestedGameId || !onGameScreen()) return; // game moved on while this was in flight — discard
       if (!res || res.error) return;
 
       if (res.status === 'waiting') {
@@ -1173,6 +1184,7 @@ function returnToLobby() {
 }
 
 function showWinner(gameState) {
+  if (!onGameScreen()) return;
   playWinSound();
   // 🧹 CLEAR OLD GAME DATA IMMEDIATELY to prevent flashing on next game
   state.myCards = [];
@@ -1253,6 +1265,7 @@ function showWinner(gameState) {
         state.stake = gameState.stake || state.stake;
         await refreshGameInfo();
         await loadMyCards();
+        if (!onGameScreen()) return;
         startCountdownPolling();
         goPage('pg-select');
       } else {
@@ -1502,7 +1515,7 @@ document.addEventListener('visibilitychange', async () => {
     console.log('Page became visible – refreshing game state...');
     const requestedGameId = state.gameId;
     const res = await apiCall(`/api/game_state/${requestedGameId}?user_id=${state.user.user_id}`);
-    if (state.gameId !== requestedGameId) return; // game moved on while this was in flight — discard
+    if (state.gameId !== requestedGameId || !onGameScreen()) return; // game moved on while this was in flight — discard
     if (res && !res.error) {
       if (res.status === 'running' && !document.getElementById('pg-game').classList.contains('active')) {
         goPage('pg-game');
