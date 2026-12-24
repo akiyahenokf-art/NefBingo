@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Trust Bingo Agent</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script><link rel="stylesheet" href="/static/admin_ui.css?v=3"></head>
+<body><div class="container"><div class="top"><a href="/" class="back-link">← Back to Game</a><h1>AGENT DASHBOARD</h1><button class="out" id="out" onclick="logout();show()">Logout</button></div><div id="app"></div></div>
+<script src="/static/ui_common.js?v=3"></script>
+<script>
+let token=sessionStorage.agent||'',admin=sessionStorage.admin==='1',view='deposit',data,status='';
+window.Telegram?.WebApp?.expand?.();
+async function api(path,body){const r=await fetch('/agent/api/'+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Agent-Token':token},body:body&&JSON.stringify(body)});
+ const j=await r.json();if(!r.ok){await ask(j.error,'',false);if(r.status===401&&path!=='login'){logout();show()}return}return j}
+function logout(){token='';['agent','admin','nef_admin_pwd'].forEach(k=>sessionStorage.removeItem(k))}
+async function login(){const j=await api('login',{username:A$('u').value,password:A$('p').value});if(!j)return;token=sessionStorage.agent=j.token;admin=j.admin;sessionStorage.admin=admin?'1':'';
+ if(admin)sessionStorage.nef_admin_pwd=A$('p').value;show()}
+async function act(kind,id,verb){let value;
+ if(verb==='reply')value=await ask('Reply to player');else if(verb==='reject')value=await ask('Reject this request?','',false);
+ else value=await ask(kind==='deposit'?'Amount you actually received':'Payout receipt number');
+ if(value&&await api('act',{kind,id,verb,value}))show()}
+async function find(){const r=await api('players?q='+encodeURIComponent(A$('q').value));if(r)A$('found').innerHTML=r.map(p=>`<div class="who">${AE(p.full_name)} @${AE(p.username)} • ID ${AE(p.user_id)}</div>`).join('')||'<div class="who">No player found</div>'}
+async function show(){if(token&&admin){location.replace('/admin');return}A$('out').hidden=!token;
+ if(!token){A$('app').innerHTML=`<form class="card" onsubmit="login();return false"><h3>Staff login</h3><p><input id="u" placeholder="Username" autocapitalize="none" required></p><p><input id="p" type="password" placeholder="Password" required></p><button class="b g">Log in</button></form>`;return}
+ data=await api('data');if(data)draw()}
+function detail(key,label,scroll=true){const rows=key==='float'?data.history:data.detail[key];
+ open_={key,label};
+ setHTML(A$('app'),`<div class="filters"><button class="b" onclick="draw()">← Back</button></div><h3>${AE(label)}</h3>`+
+ (rows.map(l=>`<div class="tx"><header><span>${AE(l.action.replace(/_/g,' '))}</span><span>${AE(l.amount)} ETB</span></header><div class="who">${l.full_name?'Player: '+AE(l.full_name)+' • ':''}${l.ref?AE(l.ref.replace('GAME-','Game No. '))+' • ':''}${new Date(l.created_at).toLocaleString()}${l.new_balance!=null?' • Balance after: '+AE(l.new_balance):''}</div></div>`).join('')||'<div class="tx">No records yet</div>'));if(scroll)window.scrollTo(0,0)}
+function draw(){open_=null;const d=data,m=d.me;
+ const tab=(v,t)=>`<button class="${view===v?'on':''}" onclick="view='${v}';draw()">${t} (${v==='history'?d.history.length:v==='inquiry'?d[v].length:d[v+'_all'].length})</button>`;
+ const buttons=x=>view==='inquiry'?`<button class="b" onclick="act('inquiry',${x.id},'reply')">Reply</button>`:`<button class="b r" onclick="act('${view}',${x.id},'reject')">Reject</button><button class="b g" onclick="act('${view}',${x.id},'approve')">${view==='withdraw'?'Paid':'Approve'}</button>`;
+ const list=view==='history'?d.history.map(l=>`<div class="tx">${AE(l.action)} ${AE(l.amount)}<div class="who">${new Date(l.created_at).toLocaleString()} • ${AE(l.ref)}</div></div>`):(view==='inquiry'?d[view]:d[view+'_all'].filter(x=>!status||x.status===status)).map(x=>txCard(view,x,x.phone?' • '+AE(x.phone):'',view==='inquiry'||x.status==='pending'?buttons(x):''));
+ const box=(key,label,value)=>`<button type="button" class="kpi" onclick="detail('${key}','${label}')"><span>${label}</span><b>${AE(value)} ETB</b><small>View details ›</small></button>`;
+ setHTML(A$('app'),`<div class="kpis">${box('float','Float balance',m.float_balance)}${box('deposits','Deposits today',m.deposits)}${box('payouts','Payouts today',m.payouts)}${box('commission','Commission earned',m.commission)}</div>
+ <div class="seg">${tab('deposit','Deposits')}${tab('withdraw','Withdrawals')}${tab('inquiry','Inquiries')}${tab('history','History')}</div>
+ <div class="filters"><input id="q" placeholder="Player ID or @username"><button class="b" onclick="find()">Search</button><button class="b" onclick="show()">Refresh</button></div><div id="found"></div>${view==='deposit'||view==='withdraw'?statusPicker(status,'status=this.value;draw()'):''}${list.join('')||'<div class="tx">Nothing here</div>'}`)}
+let open_=null;   // the details list on screen, if any
+// Refresh every second, quietly: an error just waits for the next round
+async function auto(){
+ if(token&&!admin&&data&&!busyTyping()&&!A$('q')?.value){
+  try{const r=await fetch('/agent/api/data',{headers:{'X-Agent-Token':token}});
+   if(r.status===401){logout();show()}
+   else if(r.ok){const j=await r.json();if(!busyTyping()){data=j;open_?detail(open_.key,open_.label,false):draw()}}}catch(e){}}
+ setTimeout(auto,1000)}
+show();auto();
+</script></body></html>
