@@ -1292,7 +1292,7 @@ function winBoard(winner, drawn) {
   const called = new Set(drawn.map(b => Number(b.slice(1))));
   const marked = v => v === 'FREE' || called.has(v);
   const lines = WIN_LINES.filter(l => l.every(([r, c]) => marked(card[r][c])));
-  const corners = [0, 4, 20, 24].every(i => marked(card.flat()[i])) ? [0, 4, 20, 24] : [];
+  const corners = [[0, 4, 20, 24], [7, 11, 13, 17]].filter(g => g.every(i => marked(card.flat()[i]))).flat();
   const winCells = new Set([...lines.flat().map(([r, c]) => r * 5 + c), ...corners]);
   const last = Number((drawn[drawn.length - 1] || '').slice(1));
 
