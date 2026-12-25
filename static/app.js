@@ -1161,7 +1161,7 @@ async function renderMyCards(drawnBalls) {
 function buildCardHTML(cardData, drawnNumbersSet, cardNumber) {
   if (!cardData) return `<div class="bingo-card-box"><p style="color:var(--sub);padding:10px">${T('cardUnavailable')}</p></div>`;
   let html = `<div class="bingo-card-box">
-    <div class="bcard-header"><div class="bcard-title">🎴 ${T('cardLabel')} #${cardNumber || '?'}</div></div>
+    <div class="bcard-header"><div class="bcard-title">${state.lang === 'am' ? 'የካርድ ቁጥር' : 'Card number'} ${cardNumber || '?'}</div></div>
     <div class="bcol-headers">`;
   ['B','I','N','G','O'].forEach(l => html += `<div class="bcol-h">${l}</div>`);
   html += '</div>';
