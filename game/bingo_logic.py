@@ -67,4 +67,8 @@ def check_bingo(card, drawn_set):
             cell_is_marked(card[4][0]) and cell_is_marked(card[4][4])):
         return True
 
+    # Check middle cross
+    if all(cell_is_marked(card[r][c]) for r, c in ((1, 2), (2, 1), (2, 3), (3, 2))):
+        return True
+        
     return False
