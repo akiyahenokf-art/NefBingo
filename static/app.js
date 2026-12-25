@@ -1297,7 +1297,7 @@ function winBoard(winner, drawn) {
 
   const cells = card.flat().map((v, i) => {
     const win = winCells.has(i);
-    const cls = 'wb-cell' + (win ? ' win' : marked(v) ? ' called' : '') + (v === last ? ' last' : '');
+    const cls = 'wb-cell' + (win ? ' win' : marked(v) ? ' called' : '') + (corners.includes(i) ? ' shine' : '') + (v === last ? ' last' : '');
     return `<div class="${cls}"><b>${v === 'FREE' ? '★' : Number(v)}</b>${win ? '<small>WIN!</small>' : ''}</div>`;
   }).join('');
 
