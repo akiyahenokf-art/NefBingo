@@ -1515,15 +1515,6 @@ def withdraw():
     conn = get_db()
     cur = conn.cursor(cursor_factory=RealDictCursor)
     try:
-        # ----- One withdrawal per day limit -----
-        import datetime
-        today_start = datetime.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-        cur.execute("""
-            SELECT id FROM withdrawals
-            WHERE user_id = %s AND created_at >= %s AND status != 'rejected'
-        """, (user_id, today_start))
-        if cur.fetchone():
-            return jsonify({'error': 'You can only submit one withdrawal request per day. Please try again tomorrow.'}), 400
         real_balance, bonus_balance, unlocked = get_player_funds(cur, user_id)
         if not unlocked:
             return jsonify({'error': 'You must make at least one deposit of 50 ETB before you can withdraw'}), 400
