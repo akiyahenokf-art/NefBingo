@@ -17,9 +17,10 @@ def phone_ok(shown, account_no):
     shown = re.sub(r'^(\+?251|0)', '', shown)
     return len(wanted) == 9 and all(s == '*' or s == w for s, w in zip(shown, wanted))
 
-def record(text, agent_id):
+def record(text, agent_id, auto=True):
+    """Store an outgoing-transfer SMS. Returns its reference, or None if not understood."""
     if not re.search(r'transferred|sent', text, re.I):
-        return
+        return None
     amount = (re.search(r'(?:transferred|sent)\s+(?:ETB|Birr)?\s*([\d,]+(?:\.\d+)?)', text, re.I)
               or re.search(r'([\d,]+\.\d\d)\s*(?:ETB|Birr)?\s*(?:has been\s+)?(?:sent|transferred)', text, re.I))
     phone = re.search(r'(?<![\d*])(?:\+?251|0)[79][\d*]{8}(?![\d*])', text)
@@ -27,17 +28,18 @@ def record(text, agent_id):
            or re.search(r'\b((?=[A-Z0-9]*\d)[A-Z][A-Z0-9]{7,11})\b', text))
     if not (amount and phone and ref):
         print(f"Payout SMS not understood: {text[:200]!r}", flush=True)
-        return
+        return None
     tx, paid, number = ref.group(1).upper(), float(amount.group(1).replace(',', '')), phone.group(0)
     with db() as c:
         c.execute("INSERT INTO payout_sms VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
                   (tx, paid, number, agent_id, text, time.time()))
-        if c.rowcount != 1:
-            return
-    try:
-        auto_approve(tx, paid, number, agent_id)
-    except Exception as e:
-        print(f"Auto-approve failed for {tx}: {e}", flush=True)
+        new = c.rowcount == 1
+    if new and auto:
+        try:
+            auto_approve(tx, paid, number, agent_id)
+        except Exception as e:
+            print(f"Auto-approve failed for {tx}: {e}", flush=True)
+    return tx
 
 def auto_approve(tx, paid, number, agent_id):
     with db() as c:
@@ -55,7 +57,7 @@ def verify(c, ref, row, agent):
     c.execute("SELECT * FROM payout_sms WHERE tx_ref=%s", (ref,))
     sms = c.fetchone()
     if not sms or sms['agent_id'] not in (None, agent):
-        return 'No transfer SMS with this reference from your phone yet. Wait a minute and try again.'
+        return 'No transfer SMS with this reference from your phone yet. Wait, or paste the whole SMS.'
     if abs(sms['amount'] - float(row['amount'])) > 0.01:
         return f"SMS amount {sms['amount']} does not match the request"
     if not phone_ok(sms['phone'], row['account_no']):
