@@ -543,7 +543,7 @@ def get_player(user_id):
         real_balance, bonus_balance, unlocked = get_player_funds(cur, user_id)
         result['bonus_balance'] = bonus_balance
         result['bonus_unlocked'] = unlocked
-        result['playable_balance'] = real_balance + (bonus_balance if unlocked else 0.0)
+        result['playable_balance'] = real_balance
         result['pending_play_bonus'] = player.get('pending_play_bonus', 0) or 0
         # The app mentions bonuses only while the admin has one switched on
         offers = {k: float(get_setting_value(k, '0') or 0) for k in (
@@ -1525,7 +1525,7 @@ def withdraw():
         MIN_REMAINING_BALANCE = 50.0
         if (real_balance - amount) < MIN_REMAINING_BALANCE:
             return jsonify({'error': f'You must keep at least {MIN_REMAINING_BALANCE} ETB in your balance after withdrawing'}), 400
-           cur.execute("UPDATE players SET balance = balance - %s WHERE user_id = %s AND balance >= %s", (amount, user_id, amount + MIN_REMAINING_BALANCE))
+        cur.execute("UPDATE players SET balance = balance - %s WHERE user_id = %s AND balance >= %s", (amount, user_id, amount + MIN_REMAINING_BALANCE))
         if cur.rowcount != 1:
             conn.rollback()
             return jsonify({'error': 'Insufficient balance'}), 400
@@ -2687,6 +2687,14 @@ def admin_update_setting():
         if not 0 <= value <= 100000:
             return jsonify({'error': 'Enter 0 or more'}), 400
     update_setting(key, value)
+    if key == 'play_bonus_amount' and float(value or 0) == 0:
+        conn = get_db()
+        try:
+            cur = conn.cursor()
+            cur.execute("UPDATE players SET pending_play_bonus = 0")
+            conn.commit()
+        finally:
+            put_db(conn)
     return jsonify({'success': True})
 
 @app.route('/admin/api/referrals')
@@ -3086,7 +3094,7 @@ def sms_webhook():
     print(f"Parsed SMS: {sms_text}")
 
     # ----- Verify sender is genuinely Telebirr or M-Pesa -----
-    ALLOWED_SMS_SENDERS = {'127', 'MPESA', 'M-PESA'}
+    ALLOWED_SMS_SENDERS = payouts.allowed_senders()
     # Most SMS-forwarder apps send the sender ID as its own JSON field
     # (from/sender/address/originator/number) rather than embedding the
     # literal text "From: 127" inside the SMS body — check those first.
@@ -3116,10 +3124,10 @@ def sms_webhook():
     OUTGOING_KEYWORDS = [
         'transferred', 'you have sent', 'you sent',
         'you have bought', 'you have paid', 'you have purchased',
-        'cashback', 'bundle', 'airtime'
     ]
     if any(kw in sms_text.lower() for kw in OUTGOING_KEYWORDS):
         print(f"Ignored SMS webhook — outgoing transfer, not a deposit: {sms_text[:120]!r}", flush=True)
+        payouts.record(sms_text, receiving_agent)
         return jsonify({'error': 'Outgoing transfer, not a deposit — ignored'}), 200
         
     # ----- Parse amount -----
@@ -3266,6 +3274,9 @@ def telegram_webhook():
     update = request.get_json()
     if update and 'message' in update:
         chat_id = update['message']['chat']['id']
+        import notify
+        if notify.link(chat_id, update['message'].get('text', '')):
+            return jsonify({'ok': True})
         text = update['message'].get('text', '')
         conn = get_db()
         cur = conn.cursor(cursor_factory=RealDictCursor)
@@ -3346,6 +3357,11 @@ from backup import bp as backup_bp
 app.register_blueprint(backup_bp)
 from restore import bp as restore_bp
 app.register_blueprint(restore_bp)
+
+import payments
+payments.setup(app, get_db, put_db, admin_auth, require_telegram_auth)
+import payouts
+payouts.setup(app, admin_auth)
 
 @app.after_request
 def drop_cache_after_restore(response):
