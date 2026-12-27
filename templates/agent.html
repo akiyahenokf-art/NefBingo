@@ -13,7 +13,7 @@ async function login(){const j=await api('login',{username:A$('u').value,passwor
  if(admin)sessionStorage.nef_admin_pwd=A$('p').value;show()}
 async function act(kind,id,verb){let value;
  if(verb==='reply')value=await ask('Reply to player');else if(verb==='reject')value=await ask('Reject this request?','',false);
- else value=await ask(kind==='deposit'?'Amount you actually received':'Payout receipt number');
+ else value=await ask(kind==='deposit'?'Amount you actually received':'Transaction number from your "You have transferred" SMS');
  if(value&&await api('act',{kind,id,verb,value}))show()}
 async function find(){const r=await api('players?q='+encodeURIComponent(A$('q').value));if(r)A$('found').innerHTML=r.map(p=>`<div class="who">${AE(p.full_name)} @${AE(p.username)} • ID ${AE(p.user_id)}</div>`).join('')||'<div class="who">No player found</div>'}
 async function show(){if(token&&admin){location.replace('/admin');return}A$('out').hidden=!token;
