@@ -12,6 +12,11 @@ def allowed_senders():
         c.execute("SELECT sender FROM sms_senders")
         return {'127', 'MPESA', 'M-PESA'} | {r['sender'] for r in c.fetchall()}
 
+def phone_ok(shown, account_no):
+    wanted = re.sub(r'\D', '', account_no or '')[-9:]
+    shown = re.sub(r'^(\+?251|0)', '', shown)
+    return len(wanted) == 9 and all(s == '*' or s == w for s, w in zip(shown, wanted))
+
 def record(text, agent_id):
     if not re.search(r'transferred|sent', text, re.I):
         return
@@ -23,10 +28,28 @@ def record(text, agent_id):
     if not (amount and phone and ref):
         print(f"Payout SMS not understood: {text[:200]!r}", flush=True)
         return
+    tx, paid, number = ref.group(1).upper(), float(amount.group(1).replace(',', '')), phone.group(0)
     with db() as c:
         c.execute("INSERT INTO payout_sms VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
-                  (ref.group(1).upper(), float(amount.group(1).replace(',', '')),
-                   phone.group(0), agent_id, text, time.time()))
+                  (tx, paid, number, agent_id, text, time.time()))
+        if c.rowcount != 1:
+            return
+    try:
+        auto_approve(tx, paid, number, agent_id)
+    except Exception as e:
+        print(f"Auto-approve failed for {tx}: {e}", flush=True)
+
+def auto_approve(tx, paid, number, agent_id):
+    with db() as c:
+        c.execute("SELECT set_config('app.actor', %s, true)", (f'agent {agent_id}' if agent_id else 'admin',))
+        c.execute("""SELECT id, amount, account_no FROM withdrawals WHERE status='pending'
+                     AND agent_id IS NOT DISTINCT FROM %s FOR UPDATE""", (agent_id,))
+        found = [w for w in c.fetchall()
+                 if abs(float(w['amount']) - paid) <= 0.01 and phone_ok(number, w['account_no'])]
+        if len(found) != 1:
+            print(f"Payout {tx}: {len(found)} matching withdrawals, left for manual check", flush=True)
+            return
+        c.execute("UPDATE withdrawals SET status='approved', payout_ref=%s WHERE id=%s", (tx, found[0]['id']))
 
 def verify(c, ref, row, agent):
     c.execute("SELECT * FROM payout_sms WHERE tx_ref=%s", (ref,))
@@ -35,9 +58,7 @@ def verify(c, ref, row, agent):
         return 'No transfer SMS with this reference from your phone yet. Wait a minute and try again.'
     if abs(sms['amount'] - float(row['amount'])) > 0.01:
         return f"SMS amount {sms['amount']} does not match the request"
-    wanted = re.sub(r'\D', '', row['account_no'] or '')[-9:]
-    shown = re.sub(r'^(\+?251|0)', '', sms['phone'])
-    if len(wanted) != 9 or any(s != '*' and s != w for s, w in zip(shown, wanted)):
+    if not phone_ok(sms['phone'], row['account_no']):
         return 'Money was sent to a different phone number'
 
 def setup(app, admin_auth):
