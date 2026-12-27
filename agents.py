@@ -227,6 +227,8 @@ def assign(response):
     """Give a new deposit / withdrawal / inquiry to an agent."""
     kind = request.path.replace('/api/', '')
     uid = g.get('telegram_user_id')
+    if kind == 'deposit' and (request.get_json(silent=True) or {}).get('platform') not in ('telebirr', 'mpesa'):
+        return response   # admin's own account: the admin approves it
     if request.method == 'POST' and kind in TABLES and uid and response.status_code == 200:
         with db() as c:
             a = on_duty(c)
@@ -458,6 +460,10 @@ def act():
             ref = ''.join(str(d.get('value') or '').split()).upper()
             if len(ref) < 6:
                 return jsonify(error='Enter the payout receipt number'), 400
+            import payouts
+            problem = payouts.verify(c, ref, row, me) if me != 0 else None
+            if problem:
+                return jsonify(error=problem), 400
             c.execute("UPDATE withdrawals SET status='approved', payout_ref=%s WHERE id=%s", (ref, row['id']))
         elif verb in ('approve', 'reject'):
             c.execute(f"UPDATE {TABLES[kind]} SET status=%s WHERE id=%s", (verb + ('d' if verb == 'approve' else 'ed'), row['id']))
