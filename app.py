@@ -1534,7 +1534,10 @@ def withdraw():
         MIN_REMAINING_BALANCE = 50.0
         if (real_balance - amount) < MIN_REMAINING_BALANCE:
             return jsonify({'error': f'You must keep at least {MIN_REMAINING_BALANCE} ETB in your balance after withdrawing'}), 400
-        cur.execute("UPDATE players SET balance = balance - %s WHERE user_id = %s", (amount, user_id))
+           cur.execute("UPDATE players SET balance = balance - %s WHERE user_id = %s AND balance >= %s", (amount, user_id, amount + MIN_REMAINING_BALANCE))
+        if cur.rowcount != 1:
+            conn.rollback()
+            return jsonify({'error': 'Insufficient balance'}), 400
         cur.execute("""
             INSERT INTO withdrawals (user_id, amount, platform, account_no, status, created_at)
             VALUES (%s, %s, %s, %s, 'pending', %s)
