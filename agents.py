@@ -254,6 +254,8 @@ def assign(response):
                 c.execute("ROLLBACK TO SAVEPOINT assign")
                 c.execute("INSERT INTO audit_logs (actor,agent_id,player_id,action) VALUES ('system',%s,%s,'UNFUNDED auto deposit')",
                           (agent_id, uid))
+            import notify
+            notify.agent(c, agent_id, kind, uid)
     return response
 
 @bp.route('/agent')
@@ -457,6 +459,13 @@ def act():
             if bonus:
                 c.execute("UPDATE players SET bonus_credited_at=EXTRACT(EPOCH FROM NOW()) WHERE user_id=%s", (row['user_id'],))
         elif verb == 'approve' and kind == 'withdraw':
+            text = str(d.get('value') or '')
+            if ' ' in text and ('transferred' in text.lower() or 'sent' in text.lower()):
+                import payouts, notify
+                d['value'] = payouts.record(text, me, auto=False)
+                if not d['value']:
+                    return jsonify(error='Paste the complete SMS'), 400
+                notify.admins(f"⚠️ Agent {me} pasted an SMS by hand. Check receipt {d['value']}")
             ref = ''.join(str(d.get('value') or '').split()).upper()
             if len(ref) < 6:
                 return jsonify(error='Enter the payout receipt number'), 400
