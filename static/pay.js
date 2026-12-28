@@ -6,6 +6,15 @@ let payList = [];
 const baseLoad = loadDepositAgent, baseSelect = selectPlatform;
 const payBtn = k => document.getElementById('platformBtn-' + k);
 
+function setLogo(btn, m) {
+  btn.querySelector('.platform-name').innerText = m.name;
+  if (!m.logo) return;
+  const img = new Image();
+  img.src = m.logo;
+  img.style.cssText = 'width:32px;height:32px;object-fit:contain;border-radius:6px';
+  btn.querySelector('.platform-icon').replaceChildren(img);
+}
+
 selectPlatform = function (k) {
   const m = payList.find(x => x.key === k);
   if (k === 'telebirr' || k === 'mpesa') baseSelect(k);
@@ -41,14 +50,19 @@ loadDepositAgent = async function () {
       b.querySelector('.platform-num').innerText = m.number;
       depositAgentId = depositAgentId || -1;
     }
-    b.querySelector('.platform-name').innerText = m.name;
-    if (m.logo) {
-      const img = new Image();
-      img.src = m.logo;
-      img.style.cssText = 'width:32px;height:32px;object-fit:contain;border-radius:6px';
-      b.querySelector('.platform-icon').replaceChildren(img);
-    }
+    setLogo(b, m);
   }
   const first = payList.find(m => payBtn(m.key) && payBtn(m.key).style.display !== 'none');
   if (first) selectPlatform(first.key);
+};
+
+// Same logos on the withdrawal screen
+const baseGoPage = goPage;
+goPage = function (id) {
+  baseGoPage(id);
+  if (id !== 'pg-withdraw') return;
+  apiCall('/api/pay_methods').then(list => (list || []).forEach(m => {
+    const b = document.querySelector(`#pg-withdraw [onclick^="setWdPlatform('${m.key}'"]`);
+    if (b) setLogo(b, m);
+  }));
 };
