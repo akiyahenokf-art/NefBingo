@@ -2,6 +2,7 @@ import re, time, requests
 from flask import request, jsonify, g
 from psycopg2.extras import RealDictCursor
 from config import BOT_TOKEN, WEB_APP_URL
+from database import create_referral_code_for_user
 
 def setup(app, get_db, put_db, admin_auth, player_auth):
     def q(sql, args=(), fetch=True):
@@ -51,10 +52,13 @@ def setup(app, get_db, put_db, admin_auth, player_auth):
     @player_auth
     def share_invite():
         uid = g.telegram_user_id
-        rows = q("SELECT referral_code FROM players WHERE user_id=%s", (uid,))
-        if not rows or not rows[0]['referral_code']:
+        rows = q("SELECT code FROM referral_codes WHERE user_id=%s", (uid,))
+        if not rows:
+            create_referral_code_for_user(uid)
+            rows = q("SELECT code FROM referral_codes WHERE user_id=%s", (uid,))
+        if not rows:
             return jsonify({'error': 'Register first'}), 400
-        code = rows[0]['referral_code']
+        code = rows[0]['code']
         image = WEB_APP_URL.rstrip('/') + '/static/logo.jpg'
         r = requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/savePreparedInlineMessage", json={
             'user_id': uid, 'allow_user_chats': True, 'allow_group_chats': True,
